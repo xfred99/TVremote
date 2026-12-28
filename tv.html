@@ -15,24 +15,59 @@
     #status { font-size: 1.5rem; text-align: center; padding: 20px; }
     #status small { display: block; color: #888; margin-top: 10px; font-size: 1rem; }
     video { width: 100vw; height: 100vh; background: #000; display: none; }
+    iframe { width: 100vw; height: 100vh; border: none; display: none; background: #fff; }
+    
+    /* Cursore virtuale */
+    #cursor {
+      position: fixed;
+      top: 50%; left: 50%;
+      width: 22px; height: 22px;
+      background: rgba(0, 123, 255, 0.85);
+      border: 2px solid #fff;
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 99999;
+      transform: translate(-50%, -50%);
+      box-shadow: 0 0 8px rgba(0,0,0,0.8);
+      transition: transform 0.05s linear;
+    }
+    #cursor.clicking {
+      background: #ff4081;
+      transform: translate(-50%, -50%) scale(0.75);
+    }
   </style>
 </head>
 <body>
+  <div id="cursor"></div>
+
   <div id="status">
     In attesa del telefono...
     <small id="conn">Connessione al server in corso...</small>
   </div>
   <video id="player" controls autoplay playsinline></video>
+  <iframe id="webframe"></iframe>
 
   <script>
-    // CAMBIA questa stringa con un nome segreto unico (es. "hisense-casa-83920")
-    const TOPIC = "hisense-vidaa-federico-83920";
+    const TOPIC = "hisense-vidaa-federico-83920"; // DEVE essere identico su remote.html
     const BROKER = "wss://broker.hivemq.com:8884/mqtt";
 
     const statusDiv = document.getElementById("status");
     const connText = document.getElementById("conn");
     const video = document.getElementById("player");
+    const frame = document.getElementById("webframe");
+    const cursor = document.getElementById("cursor");
+
     let hls = null;
+    let cx = window.innerWidth / 2;
+    let cy = window.innerHeight / 2;
+    let lastFocusedInput = null;
+
+    // Tieni traccia dell'ultimo campo input cliccato dentro tv.html
+    document.addEventListener("focusin", (e) => {
+      if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") {
+        lastFocusedInput = e.target;
+      }
+    });
 
     const client = mqtt.connect(BROKER);
 
@@ -41,34 +76,90 @@
       client.subscribe(TOPIC);
     });
 
-    client.on("error", (err) => {
-      connText.textContent = "Errore di connessione: " + err.message;
-    });
-
     client.on("message", (topic, message) => {
       try {
         const data = JSON.parse(message.toString());
 
-        if (data.action === "play" && data.url) {
-          startVideo(data.url);
-        } else if (data.action === "redirect" && data.url) {
-          window.location.href = data.url;
-        } else if (data.action === "toggle") {
-          video.paused ? video.play() : video.pause();
-        } else if (data.action === "seek") {
-          video.currentTime += data.seconds;
+        switch (data.action) {
+          case "play":
+            if (data.url) startVideo(data.url);
+            break;
+          case "iframe":
+            if (data.url) openIframe(data.url);
+            break;
+          case "redirect":
+            if (data.url) window.location.href = data.url;
+            break;
+          case "toggle":
+            video.paused ? video.play() : video.pause();
+            break;
+          case "seek":
+            video.currentTime += data.seconds;
+            break;
+          case "move":
+            cx = Math.max(0, Math.min(window.innerWidth, cx + data.dx));
+            cy = Math.max(0, Math.min(window.innerHeight, cy + data.dy));
+            cursor.style.left = cx + "px";
+            cursor.style.top = cy + "px";
+            break;
+          case "click":
+            simulateClick();
+            break;
+          case "scroll":
+            window.scrollBy(0, data.dy);
+            break;
+          case "type":
+            insertText(data.text);
+            break;
+          case "key":
+            handleSpecialKey(data.key);
+            break;
         }
       } catch (e) {
         console.error("Messaggio non valido", e);
       }
     });
 
+    function simulateClick() {
+      cursor.classList.add("clicking");
+      setTimeout(() => cursor.classList.remove("clicking"), 150);
+
+      cursor.style.display = "none";
+      const el = document.elementFromPoint(cx, cy);
+      cursor.style.display = "block";
+
+      if (el) {
+        el.focus();
+        el.click();
+        if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") {
+          lastFocusedInput = el;
+        }
+      }
+    }
+
+    function insertText(text) {
+      if (lastFocusedInput) {
+        lastFocusedInput.value += text;
+        lastFocusedInput.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
+
+    function handleSpecialKey(key) {
+      if (!lastFocusedInput) return;
+      if (key === "Backspace") {
+        lastFocusedInput.value = lastFocusedInput.value.slice(0, -1);
+      } else if (key === "Enter") {
+        lastFocusedInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        if (lastFocusedInput.form) lastFocusedInput.form.submit();
+      }
+    }
+
     function startVideo(url) {
       statusDiv.style.display = "none";
+      frame.style.display = "none";
       video.style.display = "block";
 
       if (hls) { hls.destroy(); hls = null; }
-
       if (url.includes(".m3u8") && Hls.isSupported()) {
         hls = new Hls();
         hls.loadSource(url);
@@ -78,6 +169,13 @@
         video.src = url;
         video.play();
       }
+    }
+
+    function openIframe(url) {
+      statusDiv.style.display = "none";
+      video.style.display = "none";
+      frame.style.display = "block";
+      frame.src = url;
     }
   </script>
 </body>
