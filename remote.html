@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TV Remote</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    body {
+      background: #121212; color: #fff; font-family: sans-serif;
+      padding: 20px; max-width: 500px; margin: auto;
+    }
+    h2 { margin-top: 0; }
+    #conn { font-size: 0.9rem; color: #aaa; margin-bottom: 15px; }
+    input {
+      width: 100%; box-sizing: border-box; padding: 14px;
+      border-radius: 8px; border: 1px solid #333; background: #1e1e1e;
+      color: #fff; font-size: 1rem; margin-bottom: 12px;
+    }
+    button {
+      width: 100%; padding: 14px; margin-bottom: 10px;
+      border: none; border-radius: 8px; font-size: 1rem; font-weight: bold;
+      cursor: pointer; background: #007bff; color: #fff;
+    }
+    button.alt { background: #333; }
+    .controls { display: flex; gap: 10px; margin-top: 20px; }
+    .controls button { background: #222; border: 1px solid #444; }
+  </style>
+</head>
+<body>
+  <h2>Telecomando Hisense</h2>
+  <div id="conn">Connessione...</div>
+
+  <input type="url" id="urlInput" placeholder="Incolla qui link .m3u8, .mp4 o pagina web..." />
+  <button onclick="sendUrl('play')">Riproduci nel Player Pulito</button>
+  <button class="alt" onclick="sendUrl('redirect')">Apri Pagina nel Browser TV</button>
+
+  <div class="controls">
+    <button onclick="sendCmd({action: 'seek', seconds: -10})">⏪ -10s</button>
+    <button onclick="sendCmd({action: 'toggle'})">⏯ Play/Pausa</button>
+    <button onclick="sendCmd({action: 'seek', seconds: 10})">+10s ⏩</button>
+  </div>
+
+  <script>
+    // DEVE essere identico a quello in tv.html
+    const TOPIC = "hisense-vidaa-federico-83920";
+    const BROKER = "wss://broker.hivemq.com:8884/mqtt";
+
+    const client = mqtt.connect(BROKER);
+    const connDiv = document.getElementById("conn");
+
+    client.on("connect", () => {
+      connDiv.textContent = "Connesso! Pronto a inviare.";
+      connDiv.style.color = "#4caf50";
+    });
+
+    function sendCmd(payload) {
+      client.publish(TOPIC, JSON.stringify(payload));
+    }
+
+    function sendUrl(mode) {
+      const url = document.getElementById("urlInput").value.trim();
+      if (!url) return alert("Incolla prima un link valido!");
+      sendCmd({ action: mode, url: url });
+    }
+  </script>
+</body>
+</html>
